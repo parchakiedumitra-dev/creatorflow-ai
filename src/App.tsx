@@ -8,6 +8,7 @@ interface Section {
 interface Scene {
   narration: string;
   visualQuery: string;
+  imagePrompt: string;
   videoUrl: string | null;
 }
 
@@ -19,7 +20,6 @@ interface Chapter {
 }
 
 const DAILY_LIMIT = 3;
-// आप जब चाहें यह कोड बदल सकते हैं
 const VALID_PRO_CODES = ['PRO2026', 'CREATORPRO', 'VIP2026'];
 
 export default function App() {
@@ -179,7 +179,7 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     }
   };
 
-  // नया फ़ीचर: 20 मिनट की स्क्रिप्ट के लिए 4 चैप्टर की आउटलाइन बनाना
+  // 20 मिनट की स्क्रिप्ट के लिए 4 चैप्टर की आउटलाइन बनाना
   const generate20MinOutline = async () => {
     if (!topic.trim()) {
       setError('20 मिनट की स्क्रिप्ट के लिए कृपया पहले ऊपर टॉपिक लिखें।');
@@ -256,10 +256,9 @@ Do NOT use markdown symbols like ** or ###. Write naturally for a human narrator
     }
   };
 
-  // पूरी 20 मिनट की स्क्रिप्ट एक .TXT फ़ाइल में डाउनलोड करें
   const downloadFull20MinScript = () => {
     const combined = chapters
-      .map((ch, i) => `=== ${ch.title} ===\n${ch.script || '(यह चैप्टर अभी जनरेट नहीं हुआ है)'}\n\n`)
+      .map((ch) => `=== ${ch.title} ===\n${ch.script || '(यह चैप्टर अभी जनरेट नहीं हुआ है)'}\n\n`)
       .join('\n');
     const fileContent = `CreatorFlow AI - 20 मिनट की पूरी स्क्रिप्ट\nटॉपिक: ${topic}\nभाषा: ${language}\n\n${combined}`;
     const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
@@ -285,7 +284,7 @@ Do NOT use markdown symbols like ** or ###. Write naturally for a human narrator
     stopVideoPlayback();
   };
 
-  // ऑटोमैटिक सीन-बाय-सीन वीडियो जनरेटर (Pixabay)
+  // ऑटोमैटिक सीन-बाय-सीन वीडियो + AI इलस्ट्रेशन प्रॉम्प्ट जनरेटर
   const generateAutoVideo = async () => {
     if (!topic.trim()) {
       setError('वीडियो बनाने के लिए कृपया पहले ऊपर टॉपिक लिखें।');
@@ -299,14 +298,15 @@ Do NOT use markdown symbols like ** or ###. Write naturally for a human narrator
     setCurrentSceneIdx(0);
 
     const sceneCount = format === 'short' ? 5 : format === 'long' ? 8 : 10;
-    const scenePrompt = `You are a viral video producer.
-Create a ${sceneCount}-scene video storyboard about: "${topic}".
+    const scenePrompt = `You are a viral YouTube documentary producer.
+Create a ${sceneCount}-scene storyboard about: "${topic}".
 Language for narration: ${language}.
 Tone: ${tone}.
 
 Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each object must have:
 - "narration": 1-2 short engaging spoken sentences in ${language}.
-- "visualQuery": 2-3 simple English keywords for searching stock video footage on Pixabay (e.g. "city night traffic", "person coding laptop").`;
+- "visualQuery": 2-3 simple English keywords for searching stock video footage on Pixabay (e.g. "city night traffic", "person coding laptop").
+- "imagePrompt": A detailed English AI image prompt for Midjourney/Ideogram/Leonardo describing this exact scene visually. Always end the prompt with: "2D cinematic digital illustration, warm vintage lighting, comic book art style, rich textures, 16:9 widescreen, no text".`;
 
     try {
       const res = await fetch('/api/generate', {
@@ -326,7 +326,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
         throw new Error('AI से सही सीन डेटा नहीं मिला। कृपया दोबारा क्लिक करें।');
       }
 
-      const parsedScenes: { narration: string; visualQuery: string }[] = JSON.parse(jsonMatch[0]);
+      const parsedScenes: { narration: string; visualQuery: string; imagePrompt?: string }[] = JSON.parse(jsonMatch[0]);
 
       const scenesWithVideos: Scene[] = await Promise.all(
         parsedScenes.map(async (scene) => {
@@ -340,12 +340,18 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             return {
               narration: scene.narration,
               visualQuery: scene.visualQuery,
+              imagePrompt:
+                scene.imagePrompt ||
+                `${scene.visualQuery}, 2D cinematic digital illustration, warm vintage lighting, comic book art style, rich textures, 16:9 widescreen, no text`,
               videoUrl: vidData.videoUrl || null,
             };
           } catch {
             return {
               narration: scene.narration,
               visualQuery: scene.visualQuery,
+              imagePrompt:
+                scene.imagePrompt ||
+                `${scene.visualQuery}, 2D cinematic digital illustration, warm vintage lighting, comic book art style, rich textures, 16:9 widescreen, no text`,
               videoUrl: null,
             };
           }
@@ -416,7 +422,6 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
     isPlayingRef.current = true;
     setIsPlaying(true);
 
-    // अगर यूज़र ने अपनी खुद की Voice-over (MP3/WAV) अपलोड की है
     if (customAudioUrl && audioRef.current) {
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => {});
@@ -425,14 +430,13 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
       sceneTimerRef.current = window.setInterval(() => {
         idx = (idx + 1) % scenes.length;
         setCurrentSceneIdx(idx);
-      }, 10000); // हर 10 सेकंड में Pixabay क्लिप बदलें
+      }, 10000);
       audioRef.current.onended = () => {
         stopVideoPlayback();
       };
       return;
     }
 
-    // अन्यथा ब्राउज़र की डिफ़ॉल्ट आवाज़ से चलाएँ
     playSceneAt(0, scenes);
   };
 
@@ -440,6 +444,13 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const copyAllImagePrompts = () => {
+    const allPrompts = scenes
+      .map((sc, i) => `सीन ${i + 1}: ${sc.narration}\nAI Image Prompt: ${sc.imagePrompt}`)
+      .join('\n\n');
+    copyText(allPrompts, 'all-prompts');
   };
 
   const downloadTxt = () => {
@@ -490,7 +501,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             CreatorFlow AI
           </h1>
           <p className="text-slate-400 mt-2 text-sm md:text-base">
-            20 मिनट की लंबी YouTube स्क्रिप्ट, अपना Voice-over, और ऑटो Pixabay वीडियो बनाएँ।
+            20 मिनट की लंबी YouTube स्क्रिप्ट, AI इलस्ट्रेशन प्रॉम्प्ट, अपना Voice-over, और ऑटो Pixabay वीडियो।
           </p>
         </header>
 
@@ -534,7 +545,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             </label>
             <textarea
               rows={2}
-              placeholder="उदाहरण: अमेरिका और ईरान के बीच तनाव का पूरा इतिहास और असर"
+              placeholder="उदाहरण: US and Iran geopolitical tensions history and impact"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-indigo-500"
@@ -610,7 +621,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
               disabled={videoLoading}
               className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed"
             >
-              {videoLoading ? 'क्लिप लोड हो रही हैं...' : '🎬 ऑटो वीडियो क्लिप'}
+              {videoLoading ? 'सीन और प्रॉम्प्ट बन रहे हैं...' : '🎬 वीडियो + AI इमेज प्रॉम्प्ट'}
             </button>
           </div>
         </div>
@@ -670,7 +681,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
           </div>
         )}
 
-        {/* ऑटो वीडियो और अपना Voice-over प्लेयर */}
+        {/* ऑटो वीडियो + AI इमेज प्रॉम्प्ट + अपना Voice-over प्लेयर */}
         {scenes.length > 0 && activeScene && (
           <div className="mt-8 bg-slate-900 border border-cyan-500/40 rounded-2xl p-6 shadow-xl">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -750,6 +761,32 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
                   {activeScene.narration}
                 </p>
               </div>
+            </div>
+
+            {/* नया बॉक्स: वर्तमान सीन का AI इलस्ट्रेशन प्रॉम्प्ट */}
+            <div className="mt-4 bg-slate-950 border border-purple-500/40 rounded-xl p-4 space-y-2">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <span className="text-xs font-semibold text-purple-300">
+                  🎨 AI इलस्ट्रेशन प्रॉम्प्ट (सीन {currentSceneIdx + 1} — Midjourney / Ideogram / Leonardo के लिए)
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => copyText(activeScene.imagePrompt, `prompt-${currentSceneIdx}`)}
+                    className="bg-purple-600 hover:bg-purple-500 text-white text-xs px-3 py-1 rounded-lg transition cursor-pointer"
+                  >
+                    {copiedId === `prompt-${currentSceneIdx}` ? '✅ कॉपी!' : '📋 यह प्रॉम्प्ट कॉपी करें'}
+                  </button>
+                  <button
+                    onClick={copyAllImagePrompts}
+                    className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1 rounded-lg border border-slate-700 transition cursor-pointer"
+                  >
+                    {copiedId === 'all-prompts' ? '✅ सभी कॉपी!' : '📋 सभी प्रॉम्प्ट्स कॉपी करें'}
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed font-mono bg-slate-900 p-3 rounded-lg border border-slate-800">
+                {activeScene.imagePrompt}
+              </p>
             </div>
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
