@@ -74,4 +74,117 @@ Provide the output cleanly with these exact headings:
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8 font-sans">
       <div className="max-w-4xl mx-auto">
-        <header className="text-center
+        <header className="text-center mb-8">
+          <span className="inline-block bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-3 py-1 rounded-full mb-3 border border-indigo-500/30">
+            AI SaaS for Creators
+          </span>
+          <h1 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">
+            CreatorFlow AI
+          </h1>
+          <p className="text-slate-400 mt-2 text-sm md:text-base">
+            10 सेकंड में वायरल YouTube / Reels स्क्रिप्ट, हुक्स, टाइटल और SEO पैकेज बनाएँ।
+          </p>
+        </header>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">
+              Gemini API Key (केवल आपके ब्राउज़र में रहती है)
+            </label>
+            <input
+              type="password"
+              placeholder="AIzaSy..."
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-200 mb-1">
+              वीडियो का टॉपिक (Topic) *
+            </label>
+            <textarea
+              rows={2}
+              placeholder="उदाहरण: 2026 में AI से ऑनलाइन कमाई करने के 3 आसान तरीके"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">फ़ॉर्मेट</label>
+              <select
+                value={format}
+                onChange={(e) => setFormat(e.target.value as 'short' | 'long')}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              >
+                <option value="short">Reels / YouTube Shorts (60s)</option>
+                <option value="long">YouTube Long Video (8-10m)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">भाषा (Language)</label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              >
+                <option value="Hindi">हिंदी (Hindi)</option>
+                <option value="Hinglish">हिंग्लिश (Hinglish)</option>
+                <option value="English (US)">English (US / Global)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">टोन (Tone)</label>
+              <select
+                value={tone}
+                onChange={(e) => setTone(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              >
+                <option value="Energetic & Viral">Energetic & Viral</option>
+                <option value="Educational & Clear">Educational & Clear</option>
+                <option value="Storytelling & Emotional">Storytelling & Emotional</option>
+              </select>
+            </div>
+          </div>
+
+          {error && (
+            <div className="bg-red-500/10 border border-red-500/40 text-red-300 text-sm p-3 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          <button
+            onClick={generatePackage}
+            disabled={loading}
+            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white font-semibold py-3 rounded-xl transition cursor-pointer"
+          >
+            {loading ? 'स्क्रिप्ट और SEO पैकेज बन रहा है...' : '✨ स्क्रिप्ट और SEO पैकेज बनाएँ'}
+          </button>
+        </div>
+
+        {result && (
+          <div className="mt-8 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-lg font-semibold text-indigo-300">आपका तैयार कंटेंट पैकेज</h2>
+              <button
+                onClick={copyResult}
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer"
+              >
+                {copied ? '✅ कॉपी हो गया!' : '📋 सब कॉपी करें'}
+              </button>
+            </div>
+            <pre className="whitespace-pre-wrap text-sm text-slate-200 leading-relaxed font-sans bg-slate-950 p-4 rounded-xl border border-slate-800">
+              {result}
+            </pre>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
