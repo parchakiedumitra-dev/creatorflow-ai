@@ -1,8 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 interface Section {
   title: string;
   content: string;
+}
+
+interface Scene {
+  narration: string;
+  visualQuery: string;
+  videoUrl: string | null;
 }
 
 const DAILY_LIMIT = 3;
@@ -15,11 +21,17 @@ export default function App() {
   const [language, setLanguage] = useState('Hindi');
   const [tone, setTone] = useState('Energetic & Viral');
   const [loading, setLoading] = useState(false);
+  const [videoLoading, setVideoLoading] = useState(false);
   const [result, setResult] = useState('');
   const [sections, setSections] = useState<Section[]>([]);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [currentSceneIdx, setCurrentSceneIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [usageCount, setUsageCount] = useState(0);
+
+  const isPlayingRef = useRef(false);
 
   // Pro Unlock States
   const [isPro, setIsPro] = useState(false);
@@ -40,6 +52,9 @@ export default function App() {
     if (localStorage.getItem('creatorflow_is_pro') === 'true') {
       setIsPro(true);
     }
+    return () => {
+      window.speechSynthesis?.cancel();
+    };
   }, []);
 
   const incrementUsage = () => {
@@ -146,6 +161,130 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     }
   };
 
+  // नया फ़ीचर: ऑटोमैटिक सीन-बाय-सीन वीडियो + ऑडियो जनरेटर
+  const generateAutoVideo = async () => {
+    if (!topic.trim()) {
+      setError('वीडियो बनाने के लिए कृपया पहले ऊपर टॉपिक लिखें।');
+      return;
+    }
+
+    stopVideoPlayback();
+    setError('');
+    setVideoLoading(true);
+    setScenes([]);
+    setCurrentSceneIdx(0);
+
+    const scenePrompt = `You are a viral video producer.
+Create a ${format === 'short' ? '5-scene' : '6-scene'} video storyboard about: "${topic}".
+Language for narration: ${language}.
+Tone: ${tone}.
+
+Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each object must have:
+- "narration": 1-2 short engaging spoken sentences in ${language}.
+- "visualQuery": 2-3 simple English keywords for searching stock video footage on Pixabay (e.g. "city night traffic", "person coding laptop").`;
+
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: scenePrompt }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'स्क्रिप्ट सीन बनाने में समस्या आई।');
+      }
+
+      const rawText: string = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) {
+        throw new Error('AI से सही सीन डेटा नहीं मिला। कृपया दोबारा क्लिक करें।');
+      }
+
+      const parsedScenes: { narration: string; visualQuery: string }[] = JSON.parse(jsonMatch[0]);
+
+      // हर सीन के लिए Pixabay से वीडियो क्लिप लाना
+      const scenesWithVideos: Scene[] = await Promise.all(
+        parsedScenes.map(async (scene) => {
+          try {
+            const vidRes = await fetch('/api/videos', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query: scene.visualQuery }),
+            });
+            const vidData = await vidRes.json();
+            return {
+              narration: scene.narration,
+              visualQuery: scene.visualQuery,
+              videoUrl: vidData.videoUrl || null,
+            };
+          } catch {
+            return {
+              narration: scene.narration,
+              visualQuery: scene.visualQuery,
+              videoUrl: null,
+            };
+          }
+        })
+      );
+
+      setScenes(scenesWithVideos);
+      setCurrentSceneIdx(0);
+    } catch (err: any) {
+      setError(err.message || 'ऑटो वीडियो बनाने में कुछ गड़बड़ हो गई।');
+    } finally {
+      setVideoLoading(false);
+    }
+  };
+
+  const stopVideoPlayback = () => {
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    window.speechSynthesis?.cancel();
+  };
+
+  const playSceneAt = (idx: number, sceneList: Scene[]) => {
+    if (!isPlayingRef.current || idx >= sceneList.length) {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+      return;
+    }
+
+    setCurrentSceneIdx(idx);
+    const scene = sceneList[idx];
+
+    if (!('speechSynthesis' in window)) {
+      setTimeout(() => playSceneAt(idx + 1, sceneList), 4500);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(scene.narration);
+    utterance.lang = language === 'Hindi' ? 'hi-IN' : 'en-US';
+    utterance.rate = 1.0;
+
+    utterance.onend = () => {
+      if (isPlayingRef.current) {
+        playSceneAt(idx + 1, sceneList);
+      }
+    };
+
+    utterance.onerror = () => {
+      if (isPlayingRef.current) {
+        playSceneAt(idx + 1, sceneList);
+      }
+    };
+
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const startVideoPlayback = () => {
+    if (scenes.length === 0) return;
+    isPlayingRef.current = true;
+    setIsPlaying(true);
+    playSceneAt(0, scenes);
+  };
+
   const copyText = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -165,6 +304,8 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
+
+  const activeScene = scenes[currentSceneIdx];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8 font-sans">
@@ -198,7 +339,7 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
             CreatorFlow AI
           </h1>
           <p className="text-slate-400 mt-2 text-sm md:text-base">
-            10 सेकंड में वायरल YouTube / Reels स्क्रिप्ट, थंबनेल आइडिया, टाइटल और SEO पैकेज बनाएँ।
+            10 सेकंड में वायरल YouTube / Reels स्क्रिप्ट, ऑटो-वीडियो + ऑडियो और SEO पैकेज बनाएँ।
           </p>
         </header>
 
@@ -295,18 +436,105 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
             </div>
           )}
 
-          <button
-            onClick={generatePackage}
-            disabled={loading || (!isPro && usageCount >= DAILY_LIMIT)}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
-          >
-            {loading
-              ? 'स्क्रिप्ट और थंबनेल पैकेज बन रहा है...'
-              : !isPro && usageCount >= DAILY_LIMIT
-              ? 'आज की फ्री लिमिट पूरी हो गई (ऊपर Unlock Pro दबाएँ)'
-              : '✨ स्क्रिप्ट, थंबनेल और SEO पैकेज बनाएँ'}
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              onClick={generatePackage}
+              disabled={loading || (!isPro && usageCount >= DAILY_LIMIT)}
+              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              {loading
+                ? 'स्क्रिप्ट पैकेज बन रहा है...'
+                : '✨ स्क्रिप्ट, थंबनेल और SEO बनाएँ'}
+            </button>
+
+            <button
+              onClick={generateAutoVideo}
+              disabled={videoLoading}
+              className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              {videoLoading
+                ? 'वीडियो क्लिप और आवाज़ बन रही है...'
+                : '🎬 ऑटो वीडियो + ऑडियो बनाएँ (Pixabay AI)'}
+            </button>
+          </div>
         </div>
+
+        {/* ऑटो वीडियो और ऑडियो प्लेयर */}
+        {scenes.length > 0 && activeScene && (
+          <div className="mt-8 bg-slate-900 border border-cyan-500/40 rounded-2xl p-6 shadow-xl">
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <div>
+                <h2 className="text-lg font-semibold text-cyan-300">
+                  🎬 आपका तैयार AI वीडियो (सीन {currentSceneIdx + 1}/{scenes.length})
+                </h2>
+                <p className="text-xs text-slate-400">
+                  विज़ुअल कीवर्ड: {activeScene.visualQuery}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {!isPlaying ? (
+                  <button
+                    onClick={startVideoPlayback}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    ▶️ पूरा वीडियो + आवाज़ प्ले करें
+                  </button>
+                ) : (
+                  <button
+                    onClick={stopVideoPlayback}
+                    className="bg-red-600 hover:bg-red-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition cursor-pointer"
+                  >
+                    ⏹ रोकें (Stop)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 aspect-video flex items-center justify-center">
+              {activeScene.videoUrl ? (
+                <video
+                  key={activeScene.videoUrl}
+                  src={activeScene.videoUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <p className="text-slate-500 text-sm">इस सीन के लिए Pixabay वीडियो नहीं मिला।</p>
+              )}
+
+              {/* सबटाइटल पट्टी */}
+              <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-4 text-center">
+                <p className="text-sm md:text-base font-medium text-white drop-shadow">
+                  {activeScene.narration}
+                </p>
+              </div>
+            </div>
+
+            {/* सभी सीन के बटन */}
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+              {scenes.map((sc, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    stopVideoPlayback();
+                    setCurrentSceneIdx(i);
+                  }}
+                  className={`text-left p-3 rounded-xl border text-xs transition cursor-pointer ${
+                    i === currentSceneIdx
+                      ? 'bg-cyan-500/15 border-cyan-400 text-cyan-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}
+                >
+                  <span className="font-semibold block mb-1">सीन {i + 1}</span>
+                  <span className="line-clamp-2">{sc.narration}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {sections.length > 0 && (
           <div className="mt-8 space-y-4">
