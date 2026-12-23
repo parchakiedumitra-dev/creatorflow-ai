@@ -8,12 +8,10 @@ interface Section {
 const DAILY_LIMIT = 3;
 
 export default function App() {
-  const envApiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
   const [topic, setTopic] = useState('');
   const [format, setFormat] = useState<'short' | 'long'>('short');
   const [language, setLanguage] = useState('Hindi');
   const [tone, setTone] = useState('Energetic & Viral');
-  const [apiKey, setApiKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState('');
   const [sections, setSections] = useState<Section[]>([]);
@@ -21,7 +19,6 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [usageCount, setUsageCount] = useState(0);
 
-  // आज की तारीख की की (key)
   const getTodayKey = () => {
     const today = new Date().toISOString().split('T')[0];
     return `creatorflow_usage_${today}`;
@@ -72,14 +69,8 @@ export default function App() {
       return;
     }
 
-    const activeKey = (apiKey.trim() || envApiKey).trim();
-
     if (!topic.trim()) {
       setError('कृपया वीडियो का टॉपिक लिखें।');
-      return;
-    }
-    if (!activeKey) {
-      setError('कृपया अपनी Gemini API Key डालें (या Vercel Settings में VITE_GEMINI_API_KEY सेट करें)।');
       return;
     }
 
@@ -106,20 +97,15 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
 6. 15 HASHTAGS & TAGS`;
 
     try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${activeKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-          }),
-        }
-      );
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error?.message || 'API से जवाब नहीं मिला।');
+        throw new Error(data.error || 'सर्वर से जवाब नहीं मिला।');
       }
 
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || 'कोई आउटपुट नहीं मिला।';
@@ -175,21 +161,6 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
         </header>
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-          {!envApiKey && (
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">
-                Gemini API Key (केवल आपके ब्राउज़र में रहती है)
-              </label>
-              <input
-                type="password"
-                placeholder="AIzaSy..."
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-          )}
-
           <div>
             <label className="block text-sm font-medium text-slate-200 mb-1">
               वीडियो का टॉपिक (Topic) *
