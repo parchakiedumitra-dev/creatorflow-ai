@@ -1,7 +1,6 @@
 const MODELS = [
   'gemini-3.5-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
+  'gemini-3.5-flash',
 ];
 
 export default async function handler(req: any, res: any) {
@@ -42,17 +41,21 @@ export default async function handler(req: any, res: any) {
 
       lastError = data.error?.message || lastError;
 
-      // अगर लोड ज़्यादा हो (429 या 503) या मॉडल अस्थायी रूप से अनुपलब्ध हो, तो अगला मॉडल आज़माएँ
-      if (response.status === 429 || response.status === 503 || response.status === 500) {
+      // अगर लोड ज़्यादा हो या मॉडल अस्थायी रूप से अनुपलब्ध हो, तो अगला मॉडल आज़माएँ
+      if (
+        response.status === 429 ||
+        response.status === 503 ||
+        response.status === 500 ||
+        response.status === 404
+      ) {
         continue;
       }
 
-      // बाकी किसी गड़बड़ी (जैसे गलत API Key) पर तुरंत रुक जाएँ
       return res.status(response.status).json({ error: lastError });
     }
 
     return res.status(503).json({
-      error: `अभी सभी मॉडलों पर ज़्यादा लोड है। कृपया थोड़ी देर बाद दोबारा कोशिश करें। (${lastError})`,
+      error: `अभी सर्वर पर ज़्यादा लोड है। कृपया थोड़ी देर बाद दोबारा कोशिश करें। (${lastError})`,
     });
   } catch (error: any) {
     return res.status(500).json({ error: error.message || 'Server Error' });
