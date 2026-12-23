@@ -6,6 +6,8 @@ interface Section {
 }
 
 const DAILY_LIMIT = 3;
+// आप जब चाहें यह कोड बदल सकते हैं
+const VALID_PRO_CODES = ['PRO2026', 'CREATORPRO', 'VIP2026'];
 
 export default function App() {
   const [topic, setTopic] = useState('');
@@ -19,6 +21,12 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [usageCount, setUsageCount] = useState(0);
 
+  // Pro Unlock States
+  const [isPro, setIsPro] = useState(false);
+  const [showProBox, setShowProBox] = useState(false);
+  const [proCodeInput, setProCodeInput] = useState('');
+  const [proMessage, setProMessage] = useState('');
+
   const getTodayKey = () => {
     const today = new Date().toISOString().split('T')[0];
     return `creatorflow_usage_${today}`;
@@ -29,12 +37,29 @@ export default function App() {
     if (saved) {
       setUsageCount(parseInt(saved, 10) || 0);
     }
+    if (localStorage.getItem('creatorflow_is_pro') === 'true') {
+      setIsPro(true);
+    }
   }, []);
 
   const incrementUsage = () => {
+    if (isPro) return;
     const next = usageCount + 1;
     setUsageCount(next);
     localStorage.setItem(getTodayKey(), String(next));
+  };
+
+  const handleUnlockPro = () => {
+    const code = proCodeInput.trim().toUpperCase();
+    if (VALID_PRO_CODES.includes(code)) {
+      setIsPro(true);
+      localStorage.setItem('creatorflow_is_pro', 'true');
+      setProMessage('✅ बधाई हो! Pro प्लान अनलॉक हो गया—अब अनलिमिटेड जनरेशन करें।');
+      setError('');
+      setTimeout(() => setShowProBox(false), 1500);
+    } else {
+      setProMessage('❌ गलत Pro कोड। कृपया सही कोड डालें या एडमिन से संपर्क करें।');
+    }
   };
 
   const cleanMarkdown = (text: string) => {
@@ -64,8 +89,9 @@ export default function App() {
   };
 
   const generatePackage = async () => {
-    if (usageCount >= DAILY_LIMIT) {
-      setError(`आज की फ्री लिमिट (${DAILY_LIMIT}/${DAILY_LIMIT}) पूरी हो गई है। कल फिर से कोशिश करें या Pro प्लान का इंतज़ार करें!`);
+    if (!isPro && usageCount >= DAILY_LIMIT) {
+      setError(`आज की फ्री लिमिट (${DAILY_LIMIT}/${DAILY_LIMIT}) पूरी हो गई है। अनलिमिटेड एक्सेस के लिए ऊपर "Unlock Pro" बटन दबाएँ!`);
+      setShowProBox(true);
       return;
     }
 
@@ -148,10 +174,26 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
             <span className="inline-block bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-3 py-1 rounded-full border border-indigo-500/30">
               AI SaaS for Creators
             </span>
-            <span className="inline-block bg-slate-800 text-slate-300 text-xs font-medium px-3 py-1 rounded-full border border-slate-700">
-              आज की फ्री लिमिट: {Math.max(0, DAILY_LIMIT - usageCount)}/{DAILY_LIMIT} बाकी
-            </span>
+
+            {isPro ? (
+              <span className="inline-block bg-amber-500/20 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full border border-amber-500/40">
+                👑 PRO Unlimited Active
+              </span>
+            ) : (
+              <>
+                <span className="inline-block bg-slate-800 text-slate-300 text-xs font-medium px-3 py-1 rounded-full border border-slate-700">
+                  आज की फ्री लिमिट: {Math.max(0, DAILY_LIMIT - usageCount)}/{DAILY_LIMIT} बाकी
+                </span>
+                <button
+                  onClick={() => setShowProBox(!showProBox)}
+                  className="inline-block bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold px-3 py-1 rounded-full transition cursor-pointer"
+                >
+                  👑 Unlock Pro
+                </button>
+              </>
+            )}
           </div>
+
           <h1 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">
             CreatorFlow AI
           </h1>
@@ -159,6 +201,39 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
             10 सेकंड में वायरल YouTube / Reels स्क्रिप्ट, थंबनेल आइडिया, टाइटल और SEO पैकेज बनाएँ।
           </p>
         </header>
+
+        {showProBox && !isPro && (
+          <div className="mb-6 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-5 shadow-lg">
+            <div className="flex justify-between items-center mb-2">
+              <h2 className="text-base font-semibold text-amber-300">👑 Pro प्लान अनलॉक करें (Unlimited)</h2>
+              <button
+                onClick={() => setShowProBox(false)}
+                className="text-slate-400 hover:text-white text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 mb-3">
+              अनलिमिटेड स्क्रिप्ट, टाइटल, थंबनेल और SEO पैकेज के लिए अपना Pro एक्सेस कोड डालें। (कोड पाने के लिए हमें WhatsApp/DM करें।)
+            </p>
+            <div className="flex gap-2 flex-col sm:flex-row">
+              <input
+                type="text"
+                placeholder="उदाहरण: PRO2026"
+                value={proCodeInput}
+                onChange={(e) => setProCodeInput(e.target.value)}
+                className="flex-1 bg-slate-950 border border-amber-500/40 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
+              />
+              <button
+                onClick={handleUnlockPro}
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm px-5 py-2 rounded-lg transition cursor-pointer"
+              >
+                अनलॉक करें
+              </button>
+            </div>
+            {proMessage && <p className="text-xs mt-2 text-amber-200">{proMessage}</p>}
+          </div>
+        )}
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
           <div>
@@ -222,13 +297,13 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
 
           <button
             onClick={generatePackage}
-            disabled={loading || usageCount >= DAILY_LIMIT}
+            disabled={loading || (!isPro && usageCount >= DAILY_LIMIT)}
             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
           >
             {loading
               ? 'स्क्रिप्ट और थंबनेल पैकेज बन रहा है...'
-              : usageCount >= DAILY_LIMIT
-              ? 'आज की फ्री लिमिट पूरी हो गई'
+              : !isPro && usageCount >= DAILY_LIMIT
+              ? 'आज की फ्री लिमिट पूरी हो गई (ऊपर Unlock Pro दबाएँ)'
               : '✨ स्क्रिप्ट, थंबनेल और SEO पैकेज बनाएँ'}
           </button>
         </div>
