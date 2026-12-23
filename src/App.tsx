@@ -221,7 +221,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
     }
   };
 
-  // किसी एक चैप्टर (~5 मिनट / ~700 शब्द) की पूरी स्क्रिप्ट बनाना
+  // किसी एक चैप्टर (~5 मिनट / ~700 शब्द) की मज़ेदार स्टोरीटेलिंग स्क्रिप्ट बनाना
   const generateChapterScript = async (idx: number) => {
     const ch = chapters[idx];
     if (!ch) return;
@@ -229,13 +229,20 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
     setChapters((prev) => prev.map((c, i) => (i === idx ? { ...c, loading: true } : c)));
     setError('');
 
-    const scriptPrompt = `Write a full, engaging, spoken-word YouTube voiceover script for Chapter ${idx + 1} of 4 of a 20-minute video on "${topic}".
+    const scriptPrompt = `You are a viral Hindi/English YouTube documentary storyteller (in the style of top storytelling channels like Charchit Pathak Finance / Dhruv Rathee / Vox).
+Write an ultra-engaging, cinematic spoken-word voiceover script for Chapter ${idx + 1} of 4 of a 20-minute video on "${topic}".
 Chapter Title: ${ch.title}
 Chapter Focus: ${ch.summary}
 Language: ${language}
 Tone: ${tone}
-Target Length: Around 650 to 750 words (approximately 5 minutes of speaking time).
-Do NOT use markdown symbols like ** or ###. Write naturally for a human narrator to read aloud, including brief [VISUAL: ...] cues in English where helpful.`;
+Target Length: Around 650 to 750 words (~5 minutes of speaking time).
+
+STRICT STORYTELLING RULES:
+1. ${idx === 0 ? 'Start with a dramatic, goosebump-inducing 3-line HOOK right in the middle of a tense moment or a shocking fact. Do NOT start with "Hello dosto" or "Aaj hum baat karenge".' : 'Open this chapter with a strong mini-hook or cliffhanger continuation from the previous chapter.'}
+2. Write like a human storyteller talking directly to one viewer ("तुम" / "आप"), using short punchy sentences, rhetorical questions, and emotional contrast.
+3. Add a curiosity loop / twist every 150 words (e.g., "लेकिन किस्मत ने यहाँ एक बड़ा झटका दिया...", "यहीं पर असली कहानी पलटी...") so viewers cannot click away.
+4. Keep the language simple, vivid, and conversational—NO textbook/formal essay tone.
+5. Do NOT use markdown symbols like ** or ###. Include brief [VISUAL: ...] cues in English where helpful.`;
 
     try {
       const res = await fetch('/api/generate', {
@@ -501,7 +508,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             CreatorFlow AI
           </h1>
           <p className="text-slate-400 mt-2 text-sm md:text-base">
-            20 मिनट की लंबी YouTube स्क्रिप्ट, AI इलस्ट्रेशन प्रॉम्प्ट, अपना Voice-over, और ऑटो Pixabay वीडियो।
+            20 मिनट की दमदार स्टोरीटेलिंग स्क्रिप्ट, AI इलस्ट्रेशन प्रॉम्प्ट, अपना Voice-over, और ऑटो Pixabay वीडियो।
           </p>
         </header>
 
@@ -635,7 +642,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
                   📚 20 मिनट की पूरी स्क्रिप्ट (4 चैप्टर × ~5 मिनट)
                 </h2>
                 <p className="text-xs text-slate-400">
-                  हर चैप्टर के सामने बटन दबाएँ—करीब 700 शब्दों की फुल वॉइसओवर स्क्रिप्ट तैयार हो जाएगी।
+                  हर चैप्टर के सामने बटन दबाएँ—दमदार हुक और सस्पेंस वाली ~700 शब्दों की स्क्रिप्ट तैयार होगी।
                 </p>
               </div>
               <button
@@ -763,7 +770,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
               </div>
             </div>
 
-            {/* नया बॉक्स: वर्तमान सीन का AI इलस्ट्रेशन प्रॉम्प्ट */}
+            {/* वर्तमान सीन का AI इलस्ट्रेशन प्रॉम्प्ट */}
             <div className="mt-4 bg-slate-950 border border-purple-500/40 rounded-xl p-4 space-y-2">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-semibold text-purple-300">
