@@ -11,13 +11,20 @@ interface Scene {
   videoUrl: string | null;
 }
 
+interface Chapter {
+  title: string;
+  summary: string;
+  script: string;
+  loading: boolean;
+}
+
 const DAILY_LIMIT = 3;
 // आप जब चाहें यह कोड बदल सकते हैं
 const VALID_PRO_CODES = ['PRO2026', 'CREATORPRO', 'VIP2026'];
 
 export default function App() {
   const [topic, setTopic] = useState('');
-  const [format, setFormat] = useState<'short' | 'long'>('short');
+  const [format, setFormat] = useState<'short' | 'long' | '20min'>('20min');
   const [language, setLanguage] = useState('Hindi');
   const [tone, setTone] = useState('Energetic & Viral');
   const [loading, setLoading] = useState(false);
@@ -31,7 +38,16 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [usageCount, setUsageCount] = useState(0);
 
+  // 20-Minute Chapter Builder States
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [outlineLoading, setOutlineLoading] = useState(false);
+
+  // Custom Voice-over Audio States
+  const [customAudioUrl, setCustomAudioUrl] = useState<string | null>(null);
+  const [customAudioName, setCustomAudioName] = useState<string>('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const isPlayingRef = useRef(false);
+  const sceneTimerRef = useRef<number | null>(null);
 
   // Pro Unlock States
   const [isPro, setIsPro] = useState(false);
@@ -54,6 +70,8 @@ export default function App() {
     }
     return () => {
       window.speechSynthesis?.cancel();
+      if (sceneTimerRef.current) clearInterval(sceneTimerRef.current);
+      if (customAudioUrl) URL.revokeObjectURL(customAudioUrl);
     };
   }, []);
 
@@ -125,7 +143,7 @@ The current year is 2026. Always use 2026 (never 2024 or 2025) if referencing a 
 
 Create a complete video content package for the following:
 - Topic: ${topic}
-- Format: ${format === 'short' ? 'Instagram Reel / YouTube Short (Under 60 seconds)' : 'YouTube Long-form Video (8-10 minutes)'}
+- Format: ${format === 'short' ? 'Instagram Reel / YouTube Short (Under 60 seconds)' : format === 'long' ? 'YouTube Long-form Video (8-10 minutes)' : 'YouTube Deep-Dive Documentary (20+ minutes)'}
 - Language: ${language}
 - Tone: ${tone}
 
@@ -161,7 +179,113 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     }
   };
 
-  // नया फ़ीचर: ऑटोमैटिक सीन-बाय-सीन वीडियो + ऑडियो जनरेटर
+  // नया फ़ीचर: 20 मिनट की स्क्रिप्ट के लिए 4 चैप्टर की आउटलाइन बनाना
+  const generate20MinOutline = async () => {
+    if (!topic.trim()) {
+      setError('20 मिनट की स्क्रिप्ट के लिए कृपया पहले ऊपर टॉपिक लिखें।');
+      return;
+    }
+
+    setError('');
+    setOutlineLoading(true);
+    setChapters([]);
+
+    const outlinePrompt = `You are a YouTube documentary script architect.
+Break down the topic "${topic}" into EXACTLY 4 detailed chapters for a 20-minute YouTube video (each chapter will be ~5 minutes / ~700 words when written).
+Language for titles/summaries: ${language}.
+Tone: ${tone}.
+
+Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each object must have:
+- "title": Chapter title (e.g. "अध्याय 1: ...", "Chapter 1: ...")
+- "summary": 1-2 line description of what this 5-minute chapter covers.`;
+
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: outlinePrompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'चैप्टर आउटलाइन बनाने में समस्या आई।');
+
+      const rawText: string = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) throw new Error('AI से सही चैप्टर डेटा नहीं मिला। कृपया दोबारा क्लिक करें।');
+
+      const parsed: { title: string; summary: string }[] = JSON.parse(jsonMatch[0]);
+      setChapters(parsed.map((ch) => ({ ...ch, script: '', loading: false })));
+    } catch (err: any) {
+      setError(err.message || 'आउटलाइन बनाने में कुछ गड़बड़ हो गई।');
+    } finally {
+      setOutlineLoading(false);
+    }
+  };
+
+  // किसी एक चैप्टर (~5 मिनट / ~700 शब्द) की पूरी स्क्रिप्ट बनाना
+  const generateChapterScript = async (idx: number) => {
+    const ch = chapters[idx];
+    if (!ch) return;
+
+    setChapters((prev) => prev.map((c, i) => (i === idx ? { ...c, loading: true } : c)));
+    setError('');
+
+    const scriptPrompt = `Write a full, engaging, spoken-word YouTube voiceover script for Chapter ${idx + 1} of 4 of a 20-minute video on "${topic}".
+Chapter Title: ${ch.title}
+Chapter Focus: ${ch.summary}
+Language: ${language}
+Tone: ${tone}
+Target Length: Around 650 to 750 words (approximately 5 minutes of speaking time).
+Do NOT use markdown symbols like ** or ###. Write naturally for a human narrator to read aloud, including brief [VISUAL: ...] cues in English where helpful.`;
+
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: scriptPrompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'चैप्टर स्क्रिप्ट नहीं बन सकी।');
+
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      setChapters((prev) =>
+        prev.map((c, i) => (i === idx ? { ...c, script: cleanMarkdown(rawText), loading: false } : c))
+      );
+    } catch (err: any) {
+      setError(err.message || 'चैप्टर स्क्रिप्ट बनाने में एरर आया।');
+      setChapters((prev) => prev.map((c, i) => (i === idx ? { ...c, loading: false } : c)));
+    }
+  };
+
+  // पूरी 20 मिनट की स्क्रिप्ट एक .TXT फ़ाइल में डाउनलोड करें
+  const downloadFull20MinScript = () => {
+    const combined = chapters
+      .map((ch, i) => `=== ${ch.title} ===\n${ch.script || '(यह चैप्टर अभी जनरेट नहीं हुआ है)'}\n\n`)
+      .join('\n');
+    const fileContent = `CreatorFlow AI - 20 मिनट की पूरी स्क्रिप्ट\nटॉपिक: ${topic}\nभाषा: ${language}\n\n${combined}`;
+    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = topic.slice(0, 25).replace(/[^a-zA-Z0-9\u0900-\u097F_-]/g, '_') || '20min_script';
+    a.download = `CreatorFlow_20Min_${safeName}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  // अपना Voice-over (MP3/WAV) अपलोड करना
+  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (customAudioUrl) URL.revokeObjectURL(customAudioUrl);
+    const url = URL.createObjectURL(file);
+    setCustomAudioUrl(url);
+    setCustomAudioName(file.name);
+    stopVideoPlayback();
+  };
+
+  // ऑटोमैटिक सीन-बाय-सीन वीडियो जनरेटर (Pixabay)
   const generateAutoVideo = async () => {
     if (!topic.trim()) {
       setError('वीडियो बनाने के लिए कृपया पहले ऊपर टॉपिक लिखें।');
@@ -174,8 +298,9 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     setScenes([]);
     setCurrentSceneIdx(0);
 
+    const sceneCount = format === 'short' ? 5 : format === 'long' ? 8 : 10;
     const scenePrompt = `You are a viral video producer.
-Create a ${format === 'short' ? '5-scene' : '6-scene'} video storyboard about: "${topic}".
+Create a ${sceneCount}-scene video storyboard about: "${topic}".
 Language for narration: ${language}.
 Tone: ${tone}.
 
@@ -203,7 +328,6 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
 
       const parsedScenes: { narration: string; visualQuery: string }[] = JSON.parse(jsonMatch[0]);
 
-      // हर सीन के लिए Pixabay से वीडियो क्लिप लाना
       const scenesWithVideos: Scene[] = await Promise.all(
         parsedScenes.map(async (scene) => {
           try {
@@ -241,6 +365,14 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
     isPlayingRef.current = false;
     setIsPlaying(false);
     window.speechSynthesis?.cancel();
+    if (sceneTimerRef.current) {
+      clearInterval(sceneTimerRef.current);
+      sceneTimerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
   };
 
   const playSceneAt = (idx: number, sceneList: Scene[]) => {
@@ -280,8 +412,27 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
 
   const startVideoPlayback = () => {
     if (scenes.length === 0) return;
+    stopVideoPlayback();
     isPlayingRef.current = true;
     setIsPlaying(true);
+
+    // अगर यूज़र ने अपनी खुद की Voice-over (MP3/WAV) अपलोड की है
+    if (customAudioUrl && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().catch(() => {});
+      let idx = 0;
+      setCurrentSceneIdx(0);
+      sceneTimerRef.current = window.setInterval(() => {
+        idx = (idx + 1) % scenes.length;
+        setCurrentSceneIdx(idx);
+      }, 10000); // हर 10 सेकंड में Pixabay क्लिप बदलें
+      audioRef.current.onended = () => {
+        stopVideoPlayback();
+      };
+      return;
+    }
+
+    // अन्यथा ब्राउज़र की डिफ़ॉल्ट आवाज़ से चलाएँ
     playSceneAt(0, scenes);
   };
 
@@ -292,7 +443,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
   };
 
   const downloadTxt = () => {
-    const fileContent = `CreatorFlow AI - कंटेंट पैकेज\nटॉपिक: ${topic}\nफ़ॉर्मेट: ${format === 'short' ? 'Reels / Shorts' : 'YouTube Long Video'}\nभाषा: ${language}\n\n${result}`;
+    const fileContent = `CreatorFlow AI - कंटेंट पैकेज\nटॉपिक: ${topic}\nफ़ॉर्मेट: ${format}\nभाषा: ${language}\n\n${result}`;
     const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -339,7 +490,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             CreatorFlow AI
           </h1>
           <p className="text-slate-400 mt-2 text-sm md:text-base">
-            10 सेकंड में वायरल YouTube / Reels स्क्रिप्ट, ऑटो-वीडियो + ऑडियो और SEO पैकेज बनाएँ।
+            20 मिनट की लंबी YouTube स्क्रिप्ट, अपना Voice-over, और ऑटो Pixabay वीडियो बनाएँ।
           </p>
         </header>
 
@@ -355,7 +506,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
               </button>
             </div>
             <p className="text-xs text-slate-300 mb-3">
-              अनलिमिटेड स्क्रिप्ट, टाइटल, थंबनेल और SEO पैकेज के लिए अपना Pro एक्सेस कोड डालें। (कोड पाने के लिए हमें WhatsApp/DM करें।)
+              अनलिमिटेड स्क्रिप्ट, टाइटल, थंबनेल और SEO पैकेज के लिए अपना Pro एक्सेस कोड डालें।
             </p>
             <div className="flex gap-2 flex-col sm:flex-row">
               <input
@@ -383,7 +534,7 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             </label>
             <textarea
               rows={2}
-              placeholder="उदाहरण: 2026 में AI से ऑनलाइन कमाई करने के 3 आसान तरीके"
+              placeholder="उदाहरण: अमेरिका और ईरान के बीच तनाव का पूरा इतिहास और असर"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-indigo-500"
@@ -395,11 +546,12 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
               <label className="block text-xs font-medium text-slate-400 mb-1">फ़ॉर्मेट</label>
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value as 'short' | 'long')}
+                onChange={(e) => setFormat(e.target.value as 'short' | 'long' | '20min')}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
               >
-                <option value="short">Reels / YouTube Shorts (60s)</option>
+                <option value="20min">20+ Min Documentary (4 Chapters)</option>
                 <option value="long">YouTube Long Video (8-10m)</option>
+                <option value="short">Reels / YouTube Shorts (60s)</option>
               </select>
             </div>
 
@@ -436,30 +588,89 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <button
               onClick={generatePackage}
               disabled={loading || (!isPro && usageCount >= DAILY_LIMIT)}
-              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
+              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed"
             >
-              {loading
-                ? 'स्क्रिप्ट पैकेज बन रहा है...'
-                : '✨ स्क्रिप्ट, थंबनेल और SEO बनाएँ'}
+              {loading ? 'पैकेज बन रहा है...' : '✨ SEO और थंबनेल'}
+            </button>
+
+            <button
+              onClick={generate20MinOutline}
+              disabled={outlineLoading}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed"
+            >
+              {outlineLoading ? 'आउटलाइन बन रही है...' : '📚 20 मिनट की स्क्रिप्ट (4 चैप्टर)'}
             </button>
 
             <button
               onClick={generateAutoVideo}
               disabled={videoLoading}
-              className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
+              className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer disabled:cursor-not-allowed"
             >
-              {videoLoading
-                ? 'वीडियो क्लिप और आवाज़ बन रही है...'
-                : '🎬 ऑटो वीडियो + ऑडियो बनाएँ (Pixabay AI)'}
+              {videoLoading ? 'क्लिप लोड हो रही हैं...' : '🎬 ऑटो वीडियो क्लिप'}
             </button>
           </div>
         </div>
 
-        {/* ऑटो वीडियो और ऑडियो प्लेयर */}
+        {/* 20 मिनट की चैप्टर-बाय-चैप्टर स्क्रिप्ट सेक्शन */}
+        {chapters.length > 0 && (
+          <div className="mt-8 bg-slate-900 border border-emerald-500/40 rounded-2xl p-6 shadow-xl space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-emerald-300">
+                  📚 20 मिनट की पूरी स्क्रिप्ट (4 चैप्टर × ~5 मिनट)
+                </h2>
+                <p className="text-xs text-slate-400">
+                  हर चैप्टर के सामने बटन दबाएँ—करीब 700 शब्दों की फुल वॉइसओवर स्क्रिप्ट तैयार हो जाएगी।
+                </p>
+              </div>
+              <button
+                onClick={downloadFull20MinScript}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition cursor-pointer"
+              >
+                ⬇️ पूरी 20 Min स्क्रिप्ट (.TXT)
+              </button>
+            </div>
+
+            {chapters.map((ch, idx) => (
+              <div key={idx} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap justify-between items-start gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-emerald-200">{ch.title}</h3>
+                    <p className="text-xs text-slate-400 mt-0.5">{ch.summary}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => generateChapterScript(idx)}
+                      disabled={ch.loading}
+                      className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 text-white text-xs px-3 py-1.5 rounded-lg transition cursor-pointer"
+                    >
+                      {ch.loading ? 'लिख रहा है...' : ch.script ? '🔄 दोबारा लिखें' : '✍️ 5 Min स्क्रिप्ट लिखें'}
+                    </button>
+                    {ch.script && (
+                      <button
+                        onClick={() => copyText(ch.script, `ch-${idx}`)}
+                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer"
+                      >
+                        {copiedId === `ch-${idx}` ? '✅ कॉपी!' : '📋 कॉपी'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {ch.script && (
+                  <div className="whitespace-pre-wrap text-sm text-slate-200 leading-relaxed border-t border-slate-800 pt-3 max-h-80 overflow-y-auto">
+                    {ch.script}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* ऑटो वीडियो और अपना Voice-over प्लेयर */}
         {scenes.length > 0 && activeScene && (
           <div className="mt-8 bg-slate-900 border border-cyan-500/40 rounded-2xl p-6 shadow-xl">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -471,13 +682,23 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
                   विज़ुअल कीवर्ड: {activeScene.visualQuery}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 items-center">
+                <label className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition cursor-pointer">
+                  🎙️ अपना Voice-over (MP3)
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={handleAudioUpload}
+                    className="hidden"
+                  />
+                </label>
+
                 {!isPlaying ? (
                   <button
                     onClick={startVideoPlayback}
                     className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition cursor-pointer"
                   >
-                    ▶️ पूरा वीडियो + आवाज़ प्ले करें
+                    ▶️ {customAudioUrl ? 'अपनी आवाज़ के साथ प्ले करें' : 'पूरा वीडियो + आवाज़ प्ले करें'}
                   </button>
                 ) : (
                   <button
@@ -489,6 +710,25 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
                 )}
               </div>
             </div>
+
+            {customAudioName && (
+              <div className="mb-3 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2 flex justify-between items-center">
+                <span>🎙️ अपलोड किया गया Voice-over: {customAudioName}</span>
+                <button
+                  onClick={() => {
+                    stopVideoPlayback();
+                    if (customAudioUrl) URL.revokeObjectURL(customAudioUrl);
+                    setCustomAudioUrl(null);
+                    setCustomAudioName('');
+                  }}
+                  className="text-red-300 hover:text-red-200 cursor-pointer"
+                >
+                  हटाएँ
+                </button>
+              </div>
+            )}
+
+            {customAudioUrl && <audio ref={audioRef} src={customAudioUrl} className="hidden" />}
 
             <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 aspect-video flex items-center justify-center">
               {activeScene.videoUrl ? (
@@ -505,7 +745,6 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
                 <p className="text-slate-500 text-sm">इस सीन के लिए Pixabay वीडियो नहीं मिला।</p>
               )}
 
-              {/* सबटाइटल पट्टी */}
               <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent p-4 text-center">
                 <p className="text-sm md:text-base font-medium text-white drop-shadow">
                   {activeScene.narration}
@@ -513,7 +752,6 @@ Respond ONLY with a valid JSON array (no markdown fences, no extra text). Each o
               </div>
             </div>
 
-            {/* सभी सीन के बटन */}
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
               {scenes.map((sc, i) => (
                 <button
