@@ -1,4 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+
+interface Section {
+  title: string;
+  content: string;
+}
+
+const DAILY_LIMIT = 3;
 
 export default function App() {
   const envApiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
@@ -9,8 +16,29 @@ export default function App() {
   const [apiKey, setApiKey] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState('');
+  const [sections, setSections] = useState<Section[]>([]);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [usageCount, setUsageCount] = useState(0);
+
+  // आज की तारीख की की (key)
+  const getTodayKey = () => {
+    const today = new Date().toISOString().split('T')[0];
+    return `creatorflow_usage_${today}`;
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem(getTodayKey());
+    if (saved) {
+      setUsageCount(parseInt(saved, 10) || 0);
+    }
+  }, []);
+
+  const incrementUsage = () => {
+    const next = usageCount + 1;
+    setUsageCount(next);
+    localStorage.setItem(getTodayKey(), String(next));
+  };
 
   const cleanMarkdown = (text: string) => {
     return text
@@ -22,7 +50,28 @@ export default function App() {
       .trim();
   };
 
+  const parseSections = (raw: string): Section[] => {
+    const cleaned = cleanMarkdown(raw);
+    const parts = cleaned.split(/(?=^[1-6]\.\s+)/gm).map((p) => p.trim()).filter(Boolean);
+
+    if (parts.length <= 1) {
+      return [{ title: 'आपका तैयार कंटेंट पैकेज', content: cleaned }];
+    }
+
+    return parts.map((part) => {
+      const lines = part.split('\n');
+      const title = lines[0].trim();
+      const content = lines.slice(1).join('\n').trim();
+      return { title, content };
+    });
+  };
+
   const generatePackage = async () => {
+    if (usageCount >= DAILY_LIMIT) {
+      setError(`आज की फ्री लिमिट (${DAILY_LIMIT}/${DAILY_LIMIT}) पूरी हो गई है। कल फिर से कोशिश करें या Pro प्लान का इंतज़ार करें!`);
+      return;
+    }
+
     const activeKey = (apiKey.trim() || envApiKey).trim();
 
     if (!topic.trim()) {
@@ -37,6 +86,7 @@ export default function App() {
     setError('');
     setLoading(true);
     setResult('');
+    setSections([]);
 
     const prompt = `You are a top YouTube & Instagram Reels scriptwriter, thumbnail designer, and SEO expert.
 The current year is 2026. Always use 2026 (never 2024 or 2025) if referencing a year.
@@ -73,7 +123,10 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
       }
 
       const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || 'कोई आउटपुट नहीं मिला।';
-      setResult(cleanMarkdown(rawText));
+      const cleaned = cleanMarkdown(rawText);
+      setResult(cleaned);
+      setSections(parseSections(cleaned));
+      incrementUsage();
     } catch (err: any) {
       setError(err.message || 'कुछ गड़बड़ हो गई। कृपया दोबारा कोशिश करें।');
     } finally {
@@ -81,19 +134,38 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
     }
   };
 
-  const copyResult = () => {
-    navigator.clipboard.writeText(result);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyText = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const downloadTxt = () => {
+    const fileContent = `CreatorFlow AI - कंटेंट पैकेज\nटॉपिक: ${topic}\nफ़ॉर्मेट: ${format === 'short' ? 'Reels / Shorts' : 'YouTube Long Video'}\nभाषा: ${language}\n\n${result}`;
+    const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = topic.slice(0, 25).replace(/[^a-zA-Z0-9\u0900-\u097F_-]/g, '_') || 'script';
+    a.download = `CreatorFlow_${safeName}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8 font-sans">
       <div className="max-w-4xl mx-auto">
         <header className="text-center mb-8">
-          <span className="inline-block bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-3 py-1 rounded-full mb-3 border border-indigo-500/30">
-            AI SaaS for Creators
-          </span>
+          <div className="flex justify-center items-center gap-2 mb-3 flex-wrap">
+            <span className="inline-block bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-3 py-1 rounded-full border border-indigo-500/30">
+              AI SaaS for Creators
+            </span>
+            <span className="inline-block bg-slate-800 text-slate-300 text-xs font-medium px-3 py-1 rounded-full border border-slate-700">
+              आज की फ्री लिमिट: {Math.max(0, DAILY_LIMIT - usageCount)}/{DAILY_LIMIT} बाकी
+            </span>
+          </div>
           <h1 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">
             CreatorFlow AI
           </h1>
@@ -179,27 +251,56 @@ Provide the output cleanly with these exact headings (do not use ### or ** markd
 
           <button
             onClick={generatePackage}
-            disabled={loading}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white font-semibold py-3 rounded-xl transition cursor-pointer"
+            disabled={loading || usageCount >= DAILY_LIMIT}
+            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-semibold py-3 rounded-xl transition cursor-pointer disabled:cursor-not-allowed"
           >
-            {loading ? 'स्क्रिप्ट और थंबनेल पैकेज बन रहा है...' : '✨ स्क्रिप्ट, थंबनेल और SEO पैकेज बनाएँ'}
+            {loading
+              ? 'स्क्रिप्ट और थंबनेल पैकेज बन रहा है...'
+              : usageCount >= DAILY_LIMIT
+              ? 'आज की फ्री लिमिट पूरी हो गई'
+              : '✨ स्क्रिप्ट, थंबनेल और SEO पैकेज बनाएँ'}
           </button>
         </div>
 
-        {result && (
-          <div className="mt-8 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-            <div className="flex justify-between items-center mb-4">
+        {sections.length > 0 && (
+          <div className="mt-8 space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
               <h2 className="text-lg font-semibold text-indigo-300">आपका तैयार कंटेंट पैकेज</h2>
-              <button
-                onClick={copyResult}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer"
+              <div className="flex gap-2">
+                <button
+                  onClick={downloadTxt}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition cursor-pointer"
+                >
+                  ⬇️ .TXT डाउनलोड करें
+                </button>
+                <button
+                  onClick={() => copyText(result, 'all')}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3.5 py-2 rounded-lg border border-slate-700 cursor-pointer"
+                >
+                  {copiedId === 'all' ? '✅ सब कॉपी हो गया!' : '📋 सब कॉपी करें'}
+                </button>
+              </div>
+            </div>
+
+            {sections.map((section, idx) => (
+              <div
+                key={idx}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg hover:border-slate-700 transition"
               >
-                {copied ? '✅ कॉपी हो गया!' : '📋 सब कॉपी करें'}
-              </button>
-            </div>
-            <div className="whitespace-pre-wrap text-sm text-slate-200 leading-relaxed font-sans bg-slate-950 p-5 rounded-xl border border-slate-800">
-              {result}
-            </div>
+                <div className="flex justify-between items-start gap-3 mb-3">
+                  <h3 className="text-base font-semibold text-cyan-300">{section.title}</h3>
+                  <button
+                    onClick={() => copyText(`${section.title}\n${section.content}`, `sec-${idx}`)}
+                    className="shrink-0 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg border border-slate-700 cursor-pointer"
+                  >
+                    {copiedId === `sec-${idx}` ? '✅ कॉपी!' : '📋 कॉपी करें'}
+                  </button>
+                </div>
+                <div className="whitespace-pre-wrap text-sm text-slate-200 leading-relaxed font-sans bg-slate-950 p-4 rounded-xl border border-slate-800/80">
+                  {section.content}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
